@@ -220,30 +220,14 @@ void StereoDisplay::paint(juce::Graphics& g)
     juce::Path rim;
     rim.addEllipse(plot.expanded(1));
     const auto rimColour = fresh && values.correlationValid && values.correlation < 0 ? amber : magenta;
-    for (const auto thickness : { 13.0f, 7.0f, 2.5f })
-    {
-        g.setColour(rimColour.withAlpha(thickness > 10 ? 0.025f : thickness > 4 ? 0.055f : 0.16f));
-        g.strokePath(rim, juce::PathStrokeType(thickness));
-    }
-    g.setGradientFill(juce::ColourGradient(cyan.withAlpha(0.65f), plot.getBottomLeft(), magenta.withAlpha(0.65f), plot.getTopRight(), false));
-    g.strokePath(rim, juce::PathStrokeType(0.8f));
-    for (const auto inset : { 26.0f, 52.0f, 78.0f })
-    {
-        g.setColour(violet.withAlpha(0.1f)); g.drawEllipse(plot.reduced(inset), 0.7f);
-    }
-    for (int tick = 0; tick < 48; ++tick)
-    {
-        const auto angle = static_cast<float>(tick) * juce::MathConstants<float>::twoPi / 48;
-        const auto x = std::sin(angle), y = -std::cos(angle);
-        const auto inner = tick % 6 == 0 ? 94.0f : 100.0f;
-        g.setColour((tick % 6 == 0 ? cyan : violet).withAlpha(tick % 6 == 0 ? 0.5f : 0.22f));
-        g.drawLine(centre.x + x * inner, centre.y + y * inner, centre.x + x * 104, centre.y + y * 104, 0.7f);
-    }
-    g.setColour(cyan.withAlpha(0.22f)); g.drawLine(centre.x, plot.getY(), centre.x, plot.getBottom(), 0.8f);
-    g.setColour(magenta.withAlpha(0.2f)); g.drawLine(plot.getX(), centre.y, plot.getRight(), centre.y, 0.8f);
-    g.setColour(violet.withAlpha(0.15f));
-    g.drawLine(plot.getX(), plot.getY(), plot.getRight(), plot.getBottom(), 0.6f);
-    g.drawLine(plot.getRight(), plot.getY(), plot.getX(), plot.getBottom(), 0.6f);
+    g.setColour(rimColour.withAlpha(0.06f));
+    g.strokePath(rim, juce::PathStrokeType(5.0f));
+    g.setGradientFill(juce::ColourGradient(cyan.withAlpha(0.4f), plot.getBottomLeft(),
+        rimColour.withAlpha(0.4f), plot.getTopRight(), false));
+    g.strokePath(rim, juce::PathStrokeType(0.9f));
+    g.setColour(violet.withAlpha(0.18f));
+    g.drawLine(centre.x, plot.getY(), centre.x, plot.getBottom(), 0.8f);
+    g.drawLine(plot.getX(), centre.y, plot.getRight(), centre.y, 0.8f);
     const auto now = clockMs();
     float peak = 0.1f;
     for (const auto& frame : trail)
@@ -288,10 +272,6 @@ void StereoDisplay::paint(juce::Graphics& g)
             }
             g.setColour(colour.withAlpha(strength));
             g.fillEllipse(point.x - 1, point.y - 1, 2, 2);
-            if (age < 55 && i % 4 == 0)
-            {
-                g.setColour(ink.withAlpha(strength * 0.55f)); g.fillEllipse(point.x - 0.45f, point.y - 0.45f, 0.9f, 0.9f);
-            }
             previous = point;
         }
     }

@@ -82,11 +82,16 @@ void TransportIconButton::paintButton(juce::Graphics& g, bool over, bool down)
     const bool primary = icon == play || icon == pause;
     if (primary)
         g.setGradientFill(juce::ColourGradient(pink, bounds.getTopLeft(), sunset, bounds.getBottomRight(), false));
-    else g.setColour(over ? line : paper);
+    else g.setColour(getToggleState() ? juce::Colour(0xff4b295e) : over ? line : paper);
     g.fillRoundedRectangle(bounds, bounds.getHeight() / 2);
     g.setColour((primary ? paper : violet).withAlpha(isEnabled() ? (down ? 0.6f : 1.0f) : 0.25f));
     const auto cx = bounds.getCentreX(), cy = bounds.getCentreY();
-    if (icon == pause)
+    if (icon == search)
+    {
+        g.drawEllipse(cx - 8, cy - 8, 11, 11, 1.7f);
+        g.drawLine(cx + 1.5f, cy + 1.5f, cx + 7, cy + 7, 1.7f);
+    }
+    else if (icon == pause)
     {
         g.fillRoundedRectangle(cx - 7, cy - 9, 5, 18, 1);
         g.fillRoundedRectangle(cx + 2, cy - 9, 5, 18, 1);
@@ -247,11 +252,11 @@ SpotifyABEditor::SpotifyABEditor(SpotifyABProcessor& p) : AudioProcessorEditor(p
     songPosition.setColour(juce::Slider::thumbColourId, violet);
     songPosition.setColour(juce::Slider::trackColourId, violet);
     setLookAndFeel(&theme);
-    for (auto* c : std::initializer_list<juce::Component*> { &title, &subtitle, &settings, &back, &searchSpotify, &mainPage, &settingsPage, &spectrumDrawer, &analysisTab, &loudnessTab, &stereoTab })
+    for (auto* c : std::initializer_list<juce::Component*> { &title, &subtitle, &settings, &back, &mainPage, &settingsPage, &spectrumDrawer, &analysisTab, &loudnessTab, &stereoTab })
         addAndMakeVisible(c);
     for (auto* c : std::initializer_list<juce::Component*> { &a, &b, &mixLabel, &referenceLabel, &mixLevel,
             &referenceLevel, &spotifyVolume, &track, &songPosition, &elapsed, &duration, &previous, &playPause,
-            &next, &status, &mixMeter, &matchStatus, &clearMatch, &load, &restart, &match, &uploadSource, &spotifySource, &mixBand, &referenceBand, &referenceSlots, &mono })
+            &next, &status, &mixMeter, &matchStatus, &searchSpotify, &load, &restart, &match, &uploadSource, &spotifySource, &mixBand, &referenceBand, &referenceSlots, &mono })
         mainPage.addAndMakeVisible(c);
     for (auto* c : std::initializer_list<juce::Component*> { &settingsHeading, &settingsIntro, &clientLabel,
             &clientID, &redirectLabel, &connect, &disconnect, &openSpotify, &developerSetup, &follow,
@@ -292,8 +297,7 @@ SpotifyABEditor::SpotifyABEditor(SpotifyABProcessor& p) : AudioProcessorEditor(p
         if (mono.getToggleState()) parameter(audioProcessor, "stereoListen", 0);
     };
     monoAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(p.parameters, "monoMonitor", mono);
-    searchSpotify.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4b295e));
-    searchSpotify.setColour(juce::TextButton::textColourOnId, pink);
+    searchSpotify.setTooltip("Search Spotify");
     searchPanel = std::make_unique<SpotifySearchPanel>(p.spotify);
     addChildComponent(*searchPanel);
     searchPanel->onClose = [this] { searchSpotify.setToggleState(false, juce::dontSendNotification); };
@@ -324,14 +328,11 @@ SpotifyABEditor::SpotifyABEditor(SpotifyABProcessor& p) : AudioProcessorEditor(p
     {
         parameter(audioProcessor, "spotifyMode", 0);
         timerCallback();
-        load.onClick();
     };
     spotifySource.onClick = [this]
     {
         parameter(audioProcessor, "spotifyMode", 1);
-        startSpotifyRouting();
         timerCallback();
-        if (!audioProcessor.spotify.snapshot().connected) showSettings(true);
     };
     a.onClick = [this] { selectSide(false); };
     b.onClick = [this] { selectSide(true); };
@@ -422,8 +423,13 @@ SpotifyABEditor::SpotifyABEditor(SpotifyABProcessor& p) : AudioProcessorEditor(p
             });
     };
     restart.onClick = [this] { audioProcessor.restart.store(true); };
-    match.onClick = [this] { audioProcessor.matchLoudness(); timerCallback(); };
-    clearMatch.onClick = [this] { audioProcessor.clearLoudnessMatch(); timerCallback(); };
+    match.onClick = [this]
+    {
+        if (audioProcessor.loudnessMatchLocked()) audioProcessor.clearLoudnessMatch();
+        else audioProcessor.matchLoudness();
+        timerCallback();
+    };
+    match.setTooltip("Click to match B to A; click again to remove the match.");
     match.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4b295e));
     match.setColour(juce::TextButton::textColourOnId, pink);
     
@@ -546,17 +552,17 @@ void SpotifyABEditor::resized()
 {
     title.setBounds(30, 20, 330, 38);
     subtitle.setBounds(32, 60, 330, 18);
-    searchSpotify.setBounds(410, 30, 140, 34);
+    searchSpotify.setBounds(694, 254, 32, 32);
     if (searchPanel) searchPanel->setBounds(400, 110, 340, 514);
     settings.setBounds(564, 30, 166, 34); back.setBounds(564, 30, 166, 34);
     mainPage.setBounds(0, 100, 760, 580);
     settingsPage.setBounds(0, 100, 760, 580);
     mono.setBounds(32, 8, 100, 32);
-    match.setBounds(146, 8, 140, 32); clearMatch.setBounds(292, 8, 58, 32);
+    match.setBounds(146, 8, 140, 32);
     matchStatus.setBounds(38, 372, 304, 40);
     uploadSource.setBounds(412, 8, 158, 32); spotifySource.setBounds(570, 8, 158, 32);
     a.setBounds(30, 66, 320, 178); b.setBounds(410, 66, 320, 178);
-    mixLabel.setBounds(38, 266, 300, 18); referenceLabel.setBounds(418, 266, 300, 18);
+    mixLabel.setBounds(38, 266, 300, 18); referenceLabel.setBounds(418, 266, 264, 18);
     mixLevel.setBounds(30, 290, 320, 32);
     referenceLevel.setBounds(410, 290, 320, 32); spotifyVolume.setBounds(410, 290, 320, 32);
     mixBand.setBounds(38, 420, 304, 94);
@@ -630,8 +636,10 @@ void SpotifyABEditor::timerCallback()
     const bool matchReady = audioProcessor.comparisonReady(comparison);
     const bool locked = audioProcessor.loudnessMatchLocked();
     const bool supported = !spotifyMode || captured;
-    match.setEnabled(matchReady); match.setButtonText(locked ? juce::String::fromUTF8("Re-match B → A") : juce::String::fromUTF8("Match B → A"));
-    clearMatch.setEnabled(locked); match.setToggleState(locked, juce::dontSendNotification);
+    // This JUCE build only updates toggle state while a button is enabled.
+    match.setEnabled(true);
+    match.setToggleState(locked, juce::dontSendNotification);
+    match.setEnabled(locked || matchReady);
     matchStatus.setColour(juce::Label::textColourId, locked ? sunset : muted);
     matchStatus.setText(supported && locked ? "B " + juce::String(audioProcessor.loudnessMatchDb(), 1) + " dB" : juce::String{}, juce::dontSendNotification);
     referenceLevel.setVisible(!spotifyMode); spotifyVolume.setVisible(spotifyMode);

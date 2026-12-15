@@ -903,6 +903,46 @@ static void comparisonPipelineTests()
     check(!processor.matchLoudness(), "Reset source accepted stale loudness data");
 }
 
+static juce::Button* findButton(juce::Component& component, const juce::String& name)
+{
+    if (auto* button = dynamic_cast<juce::Button*>(&component))
+        if (button->getName() == name) return button;
+    for (int i = 0; i < component.getNumChildComponents(); ++i)
+        if (auto* button = findButton(*component.getChildComponent(i), name)) return button;
+    return nullptr;
+}
+
+static void matchToggleTests()
+{
+    SpotifyABProcessor processor;
+    set(processor, "spotifyMode", 0);
+    set(processor, "matchLocked0", 1);
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    auto* match = findButton(*editor, juce::String::fromUTF8("Match B → A"));
+    check(match && match->getToggleState() && match->isEnabled(), "Locked match cannot be deselected without fresh measurements");
+    match->onClick();
+    check(!processor.loudnessMatchLocked(), "Clicking the selected match did not remove the trim");
+    check(!match->getToggleState(), "Match button stayed selected after removing the trim");
+}
+
+static void spotifySourceSelectionTests()
+{
+    SpotifyABProcessor processor;
+    set(processor, "spotifyMode", 0); set(processor, "spotifyCapture", 0);
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+    auto* source = findButton(*editor, "Spotify");
+    auto* settings = findButton(*editor, "Connect Spotify");
+    auto* mono = findButton(*editor, "Mono");
+    check(source && settings && mono, "Spotify source/settings controls are missing");
+    source->onClick();
+    check(processor.parameters.getRawParameterValue("spotifyMode")->load() > 0.5f, "Spotify selector did not change the source");
+    check(processor.parameters.getRawParameterValue("spotifyCapture")->load() < 0.5f, "Source selection activated routing");
+    check(mono->getParentComponent()->isVisible() && settings->isVisible(), "Source selection unexpectedly opened settings");
+    settings->onClick();
+    check(!mono->getParentComponent()->isVisible() && findButton(*editor, "Back to A/B")->isVisible(), "Header Connect Spotify did not open settings");
+    check(processor.parameters.getRawParameterValue("spotifyCapture")->load() < 0.5f, "Opening settings activated routing");
+}
+
 static void preview()
 {
     SpotifyABProcessor processor;
@@ -916,9 +956,7 @@ static void preview()
         check(juce::PNGImageFormat{}.writeImageToStream(editor->createComponentSnapshot(editor->getLocalBounds(), true, 2.0f), *output), "Could not render editor preview");
     };
     save("SpotifyAB-main.png");
-    for (int i = 0; i < editor->getNumChildComponents(); ++i)
-        if (auto* button = dynamic_cast<juce::TextButton*>(editor->getChildComponent(i)))
-            if (button->getButtonText() == "Connect Spotify") button->onClick();
+    if (auto* button = findButton(*editor, "Connect Spotify")) button->onClick();
     save("SpotifyAB-settings.png");
     editor.reset();
     set(processor, "spotifyMode", 0);
@@ -1018,9 +1056,7 @@ static void preview()
     save("SpotifyAB-frequency-solos.png");
     editor.reset(); set(processor, "spotifyMode", 1); SpotifyClientTestAccess::previewSearch(processor.spotify);
     editor.reset(processor.createEditor());
-    for (int i = 0; i < editor->getNumChildComponents(); ++i)
-        if (auto* button = dynamic_cast<juce::TextButton*>(editor->getChildComponent(i)))
-            if (button->getButtonText() == "Search Spotify") button->onClick();
+    if (auto* button = findButton(*editor, "Search Spotify")) button->onClick();
     for (int i = 0; i < editor->getNumChildComponents(); ++i)
         if (auto* panel = dynamic_cast<SpotifySearchPanel*>(editor->getChildComponent(i)))
             for (int j = 0; j < panel->getNumChildComponents(); ++j)
@@ -1047,6 +1083,8 @@ int main(int argc, char** argv)
         integratedAndScopeTests();
         comparisonTests();
         comparisonPipelineTests();
+        matchToggleTests();
+        spotifySourceSelectionTests();
         bandTests();
         combinedBandTests();
         multipleReferenceTests();

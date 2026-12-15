@@ -16,7 +16,7 @@ private:
 class TransportIconButton final : public juce::Button
 {
 public:
-    enum Icon { previous, play, pause, next };
+    enum Icon { previous, play, pause, next, search };
     TransportIconButton(const juce::String& name, Icon);
     void setIcon(Icon);
     void paintButton(juce::Graphics&, bool over, bool down) override;
@@ -85,15 +85,14 @@ private:
     int lastSeekSubmitted = -1;
     juce::TooltipWindow tooltips { this, 500 };
     juce::Label matchStatus;
-    juce::TextButton clearMatch { "Clear" };
     juce::Label title, subtitle, mixLabel, referenceLabel, track, elapsed, duration, status, mixMeter;
     MonitorSideButton a { "A", "YOUR MIX", juce::Colour(0xffff5fa2) };
     MonitorSideButton b { "B", "SPOTIFY", juce::Colour(0xffffa578) };
     juce::TextButton mono { "Mono" };
-    juce::TextButton searchSpotify { "Search Spotify" };
+    TransportIconButton searchSpotify { "Search Spotify", TransportIconButton::search };
     std::unique_ptr<SpotifySearchPanel> searchPanel;
     juce::TextButton settings { "Connect Spotify" }, back { "Back to A/B" };
-    juce::TextButton uploadSource { "Upload references" }, spotifySource { "Connect Spotify" };
+    juce::TextButton uploadSource { "Local reference" }, spotifySource { "Spotify" };
     juce::Slider mixLevel, referenceLevel, spotifyVolume, songPosition;
     FrequencySoloControls mixBand, referenceBand;
     TransportIconButton previous { "Previous track", TransportIconButton::previous },
