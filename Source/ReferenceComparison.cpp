@@ -102,9 +102,7 @@ ComparisonReadings ComparisonAnalysis::readings() const
         const auto hz = frequency(i);
         out.mix[index] = smoothedLevel(mixSpectrum.averageDb, sampleRate, hz);
         out.reference[index] = smoothedLevel(referenceSpectrum.averageDb, sampleRate, hz);
-        out.toneValid[index] = out.loudnessReady && hz >= sampleRate / SpectrumFeed::size && hz * std::pow(2.0, 0.5) < sampleRate * 0.5
-            && out.mix[index] > -80 && out.reference[index] > -80;
-        out.difference[index] = out.loudnessReady ? static_cast<float>(out.mix[index] - out.reference[index] - (out.mixLufs - out.referenceLufs)) : 0;
+
     }
     return out;
 }
@@ -187,7 +185,7 @@ void ReferenceComparison::run()
         if (prepared && spectralSerial != spectraRevision.load())
         {
             spectralSerial = spectraRevision.load(); analysis->resetSpectra();
-            juce::ScopedLock lock(resultLock); result.spectrumReady = false; result.toneValid.fill(false);
+            juce::ScopedLock lock(resultLock); result.spectrumReady = false;
         }
         int start1, count1, start2, count2;
         fifo.prepareToRead(1, start1, count1, start2, count2);
@@ -224,25 +222,33 @@ void ReferenceComparison::run()
 ComparisonDisplay::ComparisonDisplay(ReferenceComparison& input, std::function<float()> matchedGain)
     : engine(input), gain(std::move(matchedGain))
 {
-    for (auto* button : { &overlay, &difference, &reset }) addAndMakeVisible(button);
-    for (auto* button : { &overlay, &difference })
-    {
-        button->setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff4b295e));
-        button->setColour(juce::TextButton::textColourOnId, juce::Colour(0xfff5effa));
-    }
-    overlay.setConnectedEdges(juce::Button::ConnectedOnRight);
-    difference.setConnectedEdges(juce::Button::ConnectedOnLeft);
-    overlay.setToggleState(true, juce::dontSendNotification);
-    overlay.onClick = [this] { showDifference = false; overlay.setToggleState(true, juce::dontSendNotification); difference.setToggleState(false, juce::dontSendNotification); repaint(); };
-    difference.onClick = [this] { showDifference = true; overlay.setToggleState(false, juce::dontSendNotification); difference.setToggleState(true, juce::dontSendNotification); repaint(); };
+    addAndMakeVisible(reset);
     reset.onClick = [this] { engine.resetSpectra(); values = {}; repaint(); };
-    
-    
-    
 }
+juce::Rectangle<float> ComparisonDisplay::plotBounds() const
+{
+    return {43, 88, static_cast<float>(getWidth() - 61), static_cast<float>(getHeight() - 130)};
+}
+void ComparisonDisplay::setActive(bool active)
+{
+    if (active) update(); else clearHover();
+}
+void ComparisonDisplay::clearHover()
+{
+    hoverX = -1; setMouseCursor(juce::MouseCursor::NormalCursor); repaint();
+}
+void ComparisonDisplay::updateHover(juce::Point<float> position)
+{
+    if (!plotBounds().contains(position)) { clearHover(); return; }
+    hoverX = position.x; setMouseCursor(juce::MouseCursor::CrosshairCursor); repaint();
+}
+void ComparisonDisplay::mouseMove(const juce::MouseEvent& event) { updateHover(event.position); }
+void ComparisonDisplay::mouseDown(const juce::MouseEvent& event) { updateHover(event.position); }
+void ComparisonDisplay::mouseDrag(const juce::MouseEvent& event) { updateHover(event.position); }
+void ComparisonDisplay::mouseExit(const juce::MouseEvent&) { clearHover(); }
 void ComparisonDisplay::resized()
 {
-    overlay.setBounds(16, 48, 171, 30); difference.setBounds(191, 48, getWidth() - 207, 30);
+    clearHover();
     reset.setBounds(getWidth() - 77, 12, 61, 26);
 }
 void ComparisonDisplay::update()
@@ -253,27 +259,27 @@ void ComparisonDisplay::update()
 }
 void ComparisonDisplay::paint(juce::Graphics& g)
 {
-    const juce::Colour ink(0xfff5effa), muted(0xffaaa1b8), pink(0xffff5fa2), orange(0xffffa578), violet(0xffa78bfa);
+    const juce::Colour ink(0xfff5effa), muted(0xffaaa1b8), pink(0xffff5fa2), orange(0xffffa578);
     const auto bounds = getLocalBounds().toFloat().reduced(1);
     g.setColour(juce::Colour(0xff100d16)); g.fillRoundedRectangle(bounds, 12);
     g.setColour(juce::Colour(0xff2a2235)); g.drawRoundedRectangle(bounds, 12, 1);
     g.setColour(ink); g.setFont(juce::FontOptions(16, juce::Font::bold));
-    g.drawText("SPECTRUM", 16, 12, getWidth() - 100, 26, juce::Justification::centredLeft);
-    const auto plot = juce::Rectangle<float>(43, 126, static_cast<float>(getWidth() - 61), static_cast<float>(getHeight() - 168));
-    const auto yFor = [&](float db) { return showDifference ? plot.getCentreY() - juce::jlimit(-12.0f, 12.0f, db) / 24 * plot.getHeight()
-        : plot.getBottom() - juce::jlimit(0.0f, 1.0f, (db + 96) / 96) * plot.getHeight(); };
+    g.drawText("A/B OVERLAY", 16, 12, getWidth() - 100, 26, juce::Justification::centredLeft);
+    const auto plot = plotBounds();
+    if (plot.isEmpty()) return;
+    const auto yFor = [&](float db) { return plot.getBottom() - juce::jlimit(0.0f, 1.0f, (db + 96) / 96) * plot.getHeight(); };
     g.setFont(juce::FontOptions(12, juce::Font::bold));
-    g.setColour(pink); g.drawText("A", 43, 92, 150, 20, juce::Justification::centredLeft);
-    g.setColour(orange); g.drawText("B", 226, 92, 166, 20, juce::Justification::centredRight);
+    g.setColour(pink); g.drawText("A", 43, 54, 150, 20, juce::Justification::centredLeft);
+    g.setColour(orange); g.drawText("B", 226, 54, 166, 20, juce::Justification::centredRight);
     g.setFont(juce::FontOptions(10)); g.setColour(muted);
-    g.drawText(showDifference ? "dB" : "dBFS", 4, 108, 32, 14, juce::Justification::centredRight);
+    g.drawText("dBFS", 4, 70, 32, 14, juce::Justification::centredRight);
     g.setFont(juce::FontOptions(11));
-    for (const auto db : (showDifference ? std::array<int, 3>{12, 0, -12} : std::array<int, 3>{0, -48, -96}))
+    for (const auto db : std::array<int, 3>{0, -48, -96})
     {
         const auto y = yFor(static_cast<float>(db));
-        g.setColour(showDifference && db == 0 ? violet.withAlpha(0.5f) : juce::Colour(0xff272031));
+        g.setColour(juce::Colour(0xff272031));
         g.drawHorizontalLine(juce::roundToInt(y), plot.getX(), plot.getRight());
-        g.setColour(muted); g.drawText((showDifference && db > 0 ? "+" : "") + juce::String(db), 3, juce::roundToInt(y) - 7, 33, 14, juce::Justification::centredRight);
+        g.setColour(muted); g.drawText(juce::String(db), 3, juce::roundToInt(y) - 7, 33, 14, juce::Justification::centredRight);
     }
     for (const auto hz : { 100, 1000, 10000 })
     {
@@ -281,41 +287,70 @@ void ComparisonDisplay::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xff221b2a)); g.drawVerticalLine(juce::roundToInt(x), plot.getY(), plot.getBottom());
         g.setColour(muted); g.drawText(hz >= 1000 ? juce::String(hz / 1000) + "k" : juce::String(hz), juce::roundToInt(x) - 18, juce::roundToInt(plot.getBottom()) + 7, 36, 16, juce::Justification::centred);
     }
-    const auto trace = [&](const std::array<float, ComparisonReadings::bands>& levels, float offset, bool tonal)
+    using Levels = std::array<float, ComparisonReadings::bands>;
+    const auto anchor = [&](const Levels& levels, float offset, int index)
     {
-        juce::Path path; bool pen = false; juce::Point<float> previous;
-        // A small set of octave-smoothed anchors emphasizes broad balance, not narrow spikes.
-        for (int i = 0; i < 24; ++i)
+        const auto bin = static_cast<size_t>(juce::roundToInt(index * (ComparisonReadings::bands - 1) / 23.0));
+        return juce::Point<float>(plot.getX() + static_cast<float>(bin) * plot.getWidth() / (ComparisonReadings::bands - 1), yFor(levels[bin] + offset));
+    };
+    const auto trace = [&](const Levels& levels, float offset)
+    {
+        juce::Path path;
+        auto previous = anchor(levels, offset, 0); path.startNewSubPath(previous);
+        for (int i = 1; i < 24; ++i)
         {
-            const auto index = static_cast<size_t>(juce::roundToInt(i * (ComparisonReadings::bands - 1) / 23.0));
-            if (tonal && !values.toneValid[index]) { pen = false; continue; }
-            const juce::Point<float> point(plot.getX() + static_cast<float>(index) * plot.getWidth() / (ComparisonReadings::bands - 1), yFor(levels[index] + offset));
-            if (!pen) { path.startNewSubPath(point); pen = true; }
-            else
-            {
-                const auto dx = (point.x - previous.x) / 3;
-                path.cubicTo(previous.x + dx, previous.y, point.x - dx, point.y, point.x, point.y);
-            }
+            const auto point = anchor(levels, offset, i);
+            const auto dx = (point.x - previous.x) / 3;
+            path.cubicTo(previous.x + dx, previous.y, point.x - dx, point.y, point.x, point.y);
             previous = point;
         }
         return path;
     };
+    const auto referenceTrim = gain();
     if (values.spectrumReady)
     {
-        if (showDifference && values.referenceAvailable && values.loudnessReady)
-        {
-            const auto path = trace(values.difference, 0, true);
-            g.saveState(); g.reduceClipRegion(plot.withHeight(plot.getHeight() / 2).toNearestInt());
-            g.setColour(pink); g.strokePath(path, juce::PathStrokeType(2.4f)); g.restoreState();
-            g.saveState(); g.reduceClipRegion(plot.withTrimmedTop(plot.getHeight() / 2).toNearestInt());
-            g.setColour(orange); g.strokePath(path, juce::PathStrokeType(2.4f)); g.restoreState();
-        }
-        else if (!showDifference)
-        {
-            g.setColour(pink); g.strokePath(trace(values.mix, 0, false), juce::PathStrokeType(2.2f));
-            if (values.referenceAvailable) { g.setColour(orange); g.strokePath(trace(values.reference, gain(), false), juce::PathStrokeType(2.2f)); }
-        }
+        g.setColour(pink); g.strokePath(trace(values.mix, 0), juce::PathStrokeType(2.2f));
+        if (values.referenceAvailable) { g.setColour(orange); g.strokePath(trace(values.reference, referenceTrim), juce::PathStrokeType(2.2f)); }
     }
+    if (hoverX < plot.getX() || hoverX > plot.getRight()) return;
+    g.setColour(ink.withAlpha(0.4f)); g.drawLine(hoverX, plot.getY(), hoverX, plot.getBottom(), 1);
+    const auto pointOnCurve = [&](const Levels& levels, float offset)
+    {
+        auto previous = anchor(levels, offset, 0);
+        for (int i = 1; i < 24; ++i)
+        {
+            const auto point = anchor(levels, offset, i);
+            if (hoverX <= point.x)
+            {
+                const auto t = juce::jlimit(0.0f, 1.0f, (hoverX - previous.x) / (point.x - previous.x));
+                // Bezier x is linear; evaluate its actual smoothstep y, including display clipping.
+                return juce::Point<float>(hoverX, previous.y + t * t * (3 - 2 * t) * (point.y - previous.y));
+            }
+            previous = point;
+        }
+        return juce::Point<float>(hoverX, previous.y);
+    };
+    const auto marker = [&](juce::Point<float> point, juce::Colour colour, float diameter)
+    {
+        g.setColour(colour.withAlpha(0.12f)); g.fillEllipse(point.x - 8, point.y - 8, 16, 16);
+        const juce::Rectangle<float> dot(point.x - diameter * 0.5f, point.y - diameter * 0.5f, diameter, diameter);
+        g.setColour(juce::Colour(0xff100d16)); g.fillEllipse(dot);
+        g.setColour(colour); g.drawEllipse(dot, 1.8f); g.fillEllipse(point.x - 1.25f, point.y - 1.25f, 2.5f, 2.5f);
+    };
+    if (values.spectrumReady)
+    {
+        marker(pointOnCurve(values.mix, 0), pink, 10);
+        if (values.referenceAvailable) marker(pointOnCurve(values.reference, referenceTrim), orange, 6);
+    }
+    const auto hz = 20.0 * std::pow(1000.0, static_cast<double>((hoverX - plot.getX()) / plot.getWidth()));
+    const auto frequency = juce::String(juce::roundToInt(hz)) + " Hz";
+    const float tagWidth = juce::jmin(88.0f, plot.getWidth()), tagHeight = 24;
+    const auto tagX = hoverX + 10 + tagWidth <= plot.getRight() ? hoverX + 10 : hoverX - tagWidth - 10;
+    const juce::Rectangle<float> tag(juce::jlimit(plot.getX(), plot.getRight() - tagWidth, tagX), plot.getY() + 8, tagWidth, tagHeight);
+    g.setColour(juce::Colour(0xf5100d16)); g.fillRoundedRectangle(tag, 5);
+    g.setColour(ink.withAlpha(0.25f)); g.drawRoundedRectangle(tag, 5, 0.8f);
+    g.setColour(ink); g.setFont(juce::FontOptions(12, juce::Font::bold));
+    g.drawText(frequency, tag.toNearestInt(), juce::Justification::centred);
 
 }
 

@@ -5,8 +5,7 @@
 struct ComparisonReadings
 {
     static constexpr int bands = 96;
-    std::array<float, bands> mix {}, reference {}, difference {};
-    std::array<bool, bands> toneValid {};
+    std::array<float, bands> mix {}, reference {};
     double mixLufs = -INFINITY, referenceLufs = -INFINITY, seconds = 0, updatedAt = 0;
     double mixMomentary = -INFINITY, referenceMomentary = -INFINITY;
     double mixIntegrated = -INFINITY, referenceIntegrated = -INFINITY;
@@ -105,15 +104,22 @@ class ComparisonDisplay final : public juce::Component
 public:
     explicit ComparisonDisplay(ReferenceComparison&, std::function<float()> matchedGain);
     void update();
-    void setActive(bool active) { if (active) update(); }
+    void setActive(bool active);
     void paint(juce::Graphics&) override;
     void resized() override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
 private:
+    juce::Rectangle<float> plotBounds() const;
+    void updateHover(juce::Point<float>);
+    void clearHover();
+    float hoverX = -1;
     ReferenceComparison& engine;
     std::function<float()> gain;
     ComparisonReadings values;
-    juce::TextButton overlay { "A/B overlay" }, difference { "Tonal difference" }, reset { "Reset" };
-    bool showDifference = false;
+    juce::TextButton reset { "Reset" };
 };
 
 class DualLoudnessDisplay final : public juce::Component

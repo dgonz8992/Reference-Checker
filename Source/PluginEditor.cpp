@@ -142,6 +142,8 @@ FrequencySoloControls::FrequencySoloControls(juce::AudioProcessorValueTreeState&
     : bandParameter(*state.getParameter(id)), maskParameter(*state.getParameter(juce::String(id) + "Mask"))
 {
     addAndMakeVisible(heading);
+    addAndMakeVisible(clear);
+    clear.onClick = [this] { select(0); refresh(); };
     label(heading, "SOLO FREQUENCY RANGE", 11, accent, true);
     const juce::StringArray names { "Subs", "Lows", "Mids", "Highs", "High Highs" };
     for (size_t i = 0; i < bands.size(); ++i)
@@ -180,12 +182,14 @@ void FrequencySoloControls::select(int mask)
 void FrequencySoloControls::refresh()
 {
     const auto selected = selectedMask();
+    clear.setEnabled(selected != 0);
     for (size_t i = 0; i < bands.size(); ++i)
         bands[i]->setToggleState((selected & (1 << i)) != 0, juce::dontSendNotification);
 }
 void FrequencySoloControls::resized()
 {
-    heading.setBounds(0, 0, getWidth(), 24);
+    heading.setBounds(0, 0, getWidth() - 56, 24);
+    clear.setBounds(getWidth() - 48, 2, 48, 20);
     const float width = (static_cast<float>(getWidth()) - 16) / 5;
     for (size_t i = 0; i < bands.size(); ++i)
     {

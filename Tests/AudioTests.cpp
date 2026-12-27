@@ -773,16 +773,11 @@ static void comparisonTests()
         const auto value = analysis->readings();
         check(value.loudnessReady && value.spectrumReady, "Dual-source analysis did not warm up");
         check(std::abs(value.referenceLufs - value.mixLufs - 6.0206) < 0.03, "LUFS match did not detect known gain difference");
-        int valid = 0;
         for (int i = 0; i < ComparisonReadings::bands; ++i)
         {
             const auto j = static_cast<size_t>(i);
-            if (!value.toneValid[j]) continue;
-            ++valid;
             check(std::abs(value.reference[j] - value.mix[j] - 6.0206f) < 0.04f, "A/B overlay did not preserve known gain difference");
-            check(std::abs(value.difference[j]) < 0.04f, "Tonal curve mistook overall gain for a tonal change");
         }
-        check(valid > 70, "Tonal curve rejected valid broadband content");
     }
     analysis->prepare(48000, 2);
     for (int block = 0; block < 400; ++block)
@@ -799,9 +794,10 @@ static void comparisonTests()
     }
     const auto shaped = analysis->readings();
     const auto bandFor = [](double hz) { return static_cast<size_t>(std::llround(std::log(hz / 20) / std::log(1000.0) * (ComparisonReadings::bands - 1))); };
-    check(shaped.toneValid[bandFor(100)] && shaped.toneValid[bandFor(4000)], "Tonal comparison hid valid musical bands");
-    check(shaped.difference[bandFor(100)] > 0 && shaped.difference[bandFor(4000)] < 0, "Tonal curve sign is reversed");
-    check(std::abs(shaped.difference[bandFor(100)] - shaped.difference[bandFor(4000)] - 12.0412f) < 0.1f, "Tonal curve lost relative EQ difference");
+    check(std::abs(shaped.mix[bandFor(100)] - shaped.reference[bandFor(100)] - 6.0206f) < 0.1f,
+          "Overlay lost the bass level difference");
+    check(std::abs(shaped.reference[bandFor(4000)] - shaped.mix[bandFor(4000)] - 6.0206f) < 0.1f,
+          "Overlay lost the treble level difference");
     analysis->prepare(48000, 1); a.fill(0); b.fill(0);
     for (int i = 0; i < 300; ++i) analysis->process(a.data(), b.data(), 512);
     check(!analysis->readings().loudnessReady, "Silence produced a valid loudness match");
@@ -1024,10 +1020,14 @@ static void preview()
     if (display)
     {
         display->update(); save("ReferenceCheck-overlay.png");
-        for (int i = 0; i < display->getNumChildComponents(); ++i)
-            if (auto* button = dynamic_cast<juce::TextButton*>(display->getChildComponent(i)))
-                if (button->getButtonText() == "Tonal difference") button->onClick();
-        save("ReferenceCheck-difference.png");
+        const auto plotWidth = static_cast<float>(display->getWidth() - 61);
+        const juce::Point<float> position(43 + static_cast<float>(std::log(440.0 / 20) / std::log(1000.0)) * plotWidth, 200);
+        const auto time = juce::Time::getCurrentTime();
+        const juce::MouseEvent hover(juce::Desktop::getInstance().getMainMouseSource(), position, {}, 0, 0, 0, 0, 0, display, display, time, position, time, 0, false);
+        display->mouseMove(hover); save("ReferenceCheck-overlay-hover.png");
+        const auto edge = hover.withNewPosition(juce::Point<float>(43 + plotWidth - 0.5f, 200));
+        display->mouseMove(edge); save("ReferenceCheck-overlay-hover-edge.png");
+        display->mouseExit(edge);
     }
     const std::function<void(juce::Component&)> updateMeters = [&](juce::Component& component)
     {

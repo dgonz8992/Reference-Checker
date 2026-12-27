@@ -45,6 +45,7 @@ private:
     juce::RangedAudioParameter& bandParameter;
     juce::RangedAudioParameter& maskParameter;
     juce::Label heading;
+    juce::TextButton clear { "Clear" };
     std::array<std::unique_ptr<FrequencyBandButton>, 5> bands;
 };
 
